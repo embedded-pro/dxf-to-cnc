@@ -141,6 +141,15 @@ def check_air(text):
     return r
 
 
+def track(report, cutter):
+    """The moves with their times, for the player."""
+    t, out = 0.0, []
+    for m in report.moves:
+        t += math.dist(m.a, m.b) / (RAPID_SPEED if m.rapid else m.feed)
+        out.append([int(m.rapid), round(m.b[0], 2), round(m.b[1], 2), round(m.b[2], 2), round(t, 5)])
+    return {"cutter": cutter, "moves": out}
+
+
 def _swept(keys, radius):
     return unary_union([
         (LineString([k[:2], k[2:]]) if k[:2] != k[2:] else Point(k[:2])).buffer(radius, quad_segs=24) for k in keys

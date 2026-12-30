@@ -9,7 +9,7 @@ Turns the DXF of a flat plate into checked G-code and sends it to a GRBL 1.1 CNC
 flowchart LR
     DXF --> Paths[Cutter paths and tabs] --> G[G-code] --> Sim{Simulation}
     Sim -- fails --> Stop[No file]
-    Sim -- passes --> Files[Air cut + cutting program] --> Dry{GRBL reads it without moving} --> Run[Run, a person at the machine]
+    Sim -- passes --> Files[Air cut + cutting program] --> Dry[Dry run, spindle locked off] --> Run[Cut, a person at the machine]
 ```
 
 ## Install
@@ -62,18 +62,37 @@ dxf-to-cnc make plate.dxf --material mdf --thickness 6 --cutter 2
 Both give an air cut (10 mm higher, spindle off) and a cutting program. No file is written if the simulation finds a
 fault.
 
-## 3. Run
+## 3. Simulate, no machine
+
+The page plays the job after it makes it. To play any program file:
+
+```bash
+dxf-to-cnc simulate plate-2-cut.nc
+```
+
+## 4. Dry run, spindle locked off
 
 1. Clamp the plate on a flat scrap board. Keep the clamps away from the cutter's path.
 2. In `machine`, move to the zero point and type `zero xy`. Lower the cutter to the top of the plate and type `zero z`.
    Then raise it again and type `quit`.
-3. Run the air cut:
+3. Switch off the spindle's own power, if it has a switch or a plug.
+4. Go once around the work area, 5 mm above the plate, to check the clamps:
 
 ```bash
-dxf-to-cnc send COM5 plate-1-air.nc
+dxf-to-cnc dry-run COM5 plate-2-cut.nc --box
 ```
 
-4. Run the cutting program:
+5. Run the whole path above the plate:
+
+```bash
+dxf-to-cnc dry-run COM5 plate-2-cut.nc
+```
+
+`dry-run` keeps the spindle off in four ways. It removes every spindle command from the program. The sender refuses any
+that is left. The controller must confirm that the spindle is off before the first move. If the controller reports
+the spindle on during the run, the machine stops. Software cannot see a hand switch on the spindle.
+
+## 5. Cut
 
 ```bash
 dxf-to-cnc send COM5 plate-2-cut.nc
@@ -98,7 +117,8 @@ It does not know your clamps, the cutter you fitted, or where the plate really i
 - One flat part per file, cut through. No pockets, countersinks or threads.
 - The cutter leaves sharp inside corners round. The tool says so.
 - `mdf` and `aluminium` have cautious starting values that nobody has tested. Aluminium is slow with them.
-- The web page makes files. It does not control the machine.
+- `simulate` shows the program, not the forces, the clamps or a cutter that slips.
+- The web page makes files and plays them. It does not control the machine.
 
 ## Next
 

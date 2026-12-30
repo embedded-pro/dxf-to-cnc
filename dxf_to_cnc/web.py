@@ -1,5 +1,6 @@
 """A page on this computer only: DXF in, preview and programs out. It does not control the machine."""
 import base64
+import html
 import json
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -9,6 +10,17 @@ from . import service
 
 LIMIT = 10_000_000
 PAGE = Path(__file__).with_name("page.html")
+PLAYER = Path(__file__).with_name("player.js")
+
+
+def player_page(name, track):
+    """One file that plays a program without a server."""
+    data = json.dumps(track, separators=(",", ":")).replace("<", "\\u003c")
+    return (f'<!doctype html><html lang="en"><meta charset="utf-8"><title>{html.escape(name)}</title><style>'
+            "body{font:16px system-ui,sans-serif;margin:24px auto;max-width:1000px;padding:0 16px}"
+            "canvas{width:100%;max-height:75vh;object-fit:contain}.bar{display:flex;gap:10px;margin:10px 0}.bar input{flex:1}"
+            f"button,select{{font:inherit;padding:8px 14px}}</style><h1>{html.escape(name)}</h1><div id=p></div>"
+            f"<script>{PLAYER.read_text(encoding='utf-8')}\nplayer(document.getElementById('p'),{data})</script></html>")
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -30,6 +42,8 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self._local() and self.path == "/":
             self._reply(200, PAGE.read_bytes(), "text/html; charset=utf-8")
+        elif self._local() and self.path == "/player.js":
+            self._reply(200, PLAYER.read_bytes(), "text/javascript; charset=utf-8")
         else:
             self._reply(404, b"Not found", "text/plain")
 
@@ -49,7 +63,7 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError as e:
             return self._json(400, {"error": str(e)})
         self._json(200, dict(width=r.size[0], height=r.size[1], minutes=r.minutes, air=r.air, cut=r.cut,
-                             svg=r.svg, notes=r.notes))
+                             svg=r.svg, track=r.track, notes=r.notes))
 
     def log_message(self, *args):
         pass

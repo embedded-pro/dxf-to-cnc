@@ -1,13 +1,14 @@
-"""Command line: make, web, ports, machine, send."""
+"""Command line: make, simulate, web, ports, machine, dry-run, send."""
 import argparse
 import sys
 import time
+import webbrowser
 from pathlib import Path
 
 import serial
 from serial.tools import list_ports
 
-from . import cam, grbl, service, web
+from . import cam, dryrun, grbl, service, simulate, web
 
 MACHINE_HELP = """Commands:
   x 10 | y -10 | z 5   move that far, in mm (at most 100, Z 50)
@@ -31,6 +32,60 @@ def make(a):
     print(f"Part {r.size[0]:.1f} x {r.size[1]:.1f} mm, about {r.minutes:.0f} minutes. The simulation passed.")
     for n in r.notes:
         print("Note:", n)
+
+
+def show(a):
+    src = Path(a.file)
+    r = simulate.check_motion(src.read_text(encoding="utf-8"))
+    if not r.moves:
+        raise ValueError(" ".join(r.errors))
+    x0, x1, y0, y1, z0, z1 = r.bounds
+    print(f"X {x0:.1f}..{x1:.1f}  Y {y0:.1f}..{y1:.1f}  Z {z0:.1f}..{z1:.1f} mm, about {r.minutes:.0f} minutes.")
+    print("Spindle:", "the program starts it" if r.spindle else "stays off")
+    page = src.with_name(src.stem + "-simulation.html")
+    page.write_text(web.player_page(src.name, simulate.track(r, a.cutter)), encoding="utf-8")
+    print("Wrote", page)
+    if not a.no_open:
+        webbrowser.open(page.resolve().as_uri())
+    if not r.ok:
+        raise ValueError("The program fails its check: " + " ".join(r.errors))
+    print("The motion check passed. Only 'make' compares a program with the drawing.")
+
+
+def dry_run(a):
+    lines, report = dryrun.program(Path(a.file).read_text(encoding="utf-8"), a.height, a.box)
+    x0, x1, y0, y1, z0, z1 = report.bounds
+    print(f"Dry run: X {x0:.1f}..{x1:.1f}  Y {y0:.1f}..{y1:.1f}, at least {z0:.1f} mm above Z zero, "
+          f"about {report.minutes:.0f} minutes. No spindle command in it.")
+    g = grbl.Grbl(a.port)
+    g.lock_spindle()
+    print("The controller confirms: spindle off.")
+    for n in g.check_ready(report):
+        print("Note:", n)
+    g.dry_run(lines)
+    g.lock_spindle()
+    print("The controller accepts every line.")
+    print("Switch the spindle's own power off too, if it has a switch or a plug. Software cannot see a hand switch.")
+    if input("Z zero set on the plate, path clear, hand near the red button? Type dry to start: ").strip().lower() != "dry":
+        print("Nothing was started.")
+        return
+    _run(g, lines)
+
+
+def _run(g, lines):
+    shown = -1
+
+    def progress(i, n):
+        nonlocal shown
+        if (done := 100 * i // n) != shown:
+            shown = done
+            print(f"\r{done} %  (Ctrl+C stops)", end="", flush=True)
+
+    try:
+        g.run(lines, progress)
+    except KeyboardInterrupt:
+        sys.exit("\nStopped. Check that the spindle stands still. Home and set the zero again before the next run.")
+    print("\nFinished.")
 
 
 def ports(_):
@@ -86,7 +141,7 @@ def send(a):
     lines = grbl.program_lines(text)
     x0, x1, y0, y1, z0, z1 = report.bounds
     print(f"X {x0:.1f}..{x1:.1f}  Y {y0:.1f}..{y1:.1f}  Z {z0:.1f}..{z1:.1f} mm, about {report.minutes:.0f} minutes.")
-    g = grbl.Grbl(a.port)
+    g = grbl.Grbl(a.port, spindle=report.spindle)
     for n in g.check_ready(report):
         print("Note:", n)
     print("The controller now reads the whole program without moving...")
@@ -100,11 +155,7 @@ def send(a):
     if input(f"Hand near the red button. Type {word} to start: ").strip().lower() != word:
         print("Nothing was started.")
         return
-    try:
-        g.run(lines, lambda i, n: print(f"\r{100 * i // n} %  (Ctrl+C stops)", end="", flush=True))
-    except KeyboardInterrupt:
-        sys.exit("\nStopped. Check that the spindle stands still. Home and set the zero again before the next run.")
-    print("\nFinished.")
+    _run(g, lines)
 
 
 def main(argv=None):
@@ -122,6 +173,11 @@ def main(argv=None):
     m.add_argument("--speed", type=int, help="rpm")
     m.add_argument("--out", default=".", help="folder for the files")
     m.set_defaults(run=make)
+    v = sub.add_parser("simulate", help="play a program on the screen. No machine needed")
+    v.add_argument("file")
+    v.add_argument("--cutter", type=float, default=2.0, help="cutter diameter, mm")
+    v.add_argument("--no-open", action="store_true", help="write the page, but do not open it")
+    v.set_defaults(run=show)
     w = sub.add_parser("web", help="open the page on this computer")
     w.add_argument("--port", type=int, default=8020)
     w.set_defaults(run=lambda a: web.serve(a.port))
@@ -129,6 +185,12 @@ def main(argv=None):
     t = sub.add_parser("machine", help="read the settings and jog. Never starts the spindle")
     t.add_argument("port")
     t.set_defaults(run=machine)
+    d = sub.add_parser("dry-run", help="move the machine above the plate, with the spindle locked off")
+    d.add_argument("port")
+    d.add_argument("file")
+    d.add_argument("--height", type=float, default=dryrun.CLEAR, help="lowest height above Z zero, mm")
+    d.add_argument("--box", action="store_true", help="only once around the work area, to check the clamps")
+    d.set_defaults(run=dry_run)
     s = sub.add_parser("send", help="check a program and run it on the machine")
     s.add_argument("port")
     s.add_argument("file")

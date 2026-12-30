@@ -11,6 +11,7 @@ class Result:
     air: str
     cut: str
     svg: str
+    track: dict
     notes: list = field(default_factory=list)
 
 
@@ -29,7 +30,8 @@ def make(source, name, material, thickness, cutter, zero="centre", layer=None, *
     notes += more
     if material != "mdf":
         notes.append("The values for this material are cautious and not tested. Cut the part in MDF first.")
-    return Result((x1 - x0, y1 - y0), r.minutes, air, cut, preview(part, r, cutter, j.tab_top), notes)
+    return Result((x1 - x0, y1 - y0), r.minutes, air, cut, preview(part, r, cutter, j.tab_top),
+                  simulate.track(r, cutter), notes)
 
 
 def preview(part, report, cutter, tab_top):

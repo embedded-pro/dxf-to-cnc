@@ -15,8 +15,9 @@ class MachineError(RuntimeError):
 
 
 class Grbl:
-    def __init__(self, port, wake=2.0):
-        """`port` is a port name, or an open serial-like object."""
+    def __init__(self, port, wake=2.0, spindle=False):
+        """`port` is a port name, or an open serial-like object. Without `spindle`, no command can start the spindle."""
+        self.spindle = spindle
         self.s = serial.Serial(port, 115200, timeout=0.2, write_timeout=2) if isinstance(port, str) else port
         time.sleep(wake)  # opening the port restarts most controllers
         self.s.reset_input_buffer()
@@ -26,6 +27,8 @@ class Grbl:
 
     def send(self, text, timeout=5.0):
         """Send one line and wait for its answer. Return the other lines."""
+        if not self.spindle and re.search(r"M0*[34](?!\d)|S", text.upper()):
+            raise MachineError(f"Blocked: '{text}' could start the spindle.")
         self.s.write((text + "\n").encode("ascii"))
         out, end = [], time.monotonic() + timeout
         while time.monotonic() < end:
@@ -50,6 +53,22 @@ class Grbl:
             if r.startswith("<"):
                 return r
         raise MachineError("The machine does not answer.")
+
+    def lock_spindle(self):
+        """Switch the spindle off and let the controller confirm it."""
+        self.spindle = False
+        self.need_idle()
+        self.send("M5")
+        modes = " ".join(self.send("$G")).split()
+        if "M5" not in modes:
+            raise MachineError("The controller does not confirm that the spindle is off.")
+        self.check_spindle_off()
+
+    def check_spindle_off(self):
+        s = self.status()
+        speed = re.search(r"\|FS:[\d.]+,([\d.]+)", s)
+        if (speed and float(speed[1]) > 0) or re.search(r"\|A:[FM]*[SC]", s):
+            raise MachineError("The controller reports that the spindle is on. The machine is stopped.")
 
     def state(self):
         m = re.match(r"<(\w+)", self.status())
@@ -141,10 +160,16 @@ class Grbl:
         """Send the program line by line. Any problem or Ctrl+C stops the machine."""
         self.need_idle()
         try:
+            seen = 0.0
             for i, x in enumerate(lines, 1):
                 self.send(x, timeout=120)
+                if not self.spindle and time.monotonic() - seen > 0.5:
+                    self.check_spindle_off()
+                    seen = time.monotonic()
                 progress(i, len(lines))
-            while self.state() not in ("Idle",):
+            while self.state() != "Idle":
+                if not self.spindle:
+                    self.check_spindle_off()
                 time.sleep(0.2)
         except BaseException:
             self.stop()
