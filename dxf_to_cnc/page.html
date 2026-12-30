@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DXF to CNC</title>
+<style>
+:root{--bg:#eef1f4;--card:#fff;--ink:#1b2530;--soft:#566473;--line:#c3ccd5;--go:#1857c4;--bad:#a81227}
+@media(prefers-color-scheme:dark){:root{--bg:#14191f;--card:#1e252d;--ink:#e8edf2;--soft:#a3b0bd;--line:#3b4753;--go:#3d78dc;--bad:#ff8b98}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,sans-serif}
+main{max-width:1080px;margin:auto;padding:24px 16px;display:grid;gap:20px;grid-template-columns:300px 1fr}
+h1{grid-column:1/-1;font-size:24px;margin:0}
+form{display:grid;gap:14px;align-content:start}
+label{display:grid;gap:4px;font-size:14px;color:var(--soft)}
+input,select,button{font:inherit;min-height:42px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--ink);padding:8px 10px;width:100%}
+button,a.file{background:var(--go);border:0;color:#fff;font-weight:600;cursor:pointer;border-radius:6px}
+button:disabled{opacity:.55}
+:focus-visible{outline:3px solid var(--go);outline-offset:2px}
+section{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:16px;min-height:420px}
+#view{background:#f6f8fa;border-radius:6px}
+#view svg{display:block;width:100%;max-height:56vh}
+.files{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px}
+a.file{padding:10px 14px;text-decoration:none}
+.key{color:var(--soft);font-size:14px;margin:10px 0}
+#error{color:var(--bad);font-weight:600}
+li{margin:4px 0}
+@media(max-width:760px){main{grid-template-columns:1fr}}
+</style>
+<main>
+<h1>DXF to CNC</h1>
+<form id="f">
+<label>DXF file, one part<input type="file" name="file" accept=".dxf" required></label>
+<label>Material<select name="material"><option value="mdf">MDF</option><option value="aluminium">Aluminium (values not tested)</option></select></label>
+<label>Measured thickness, mm<input name="thickness" type="number" min="0.5" max="20" step="0.01" value="6" required></label>
+<label>Flat cutter diameter, mm<input name="cutter" type="number" min="0.5" max="8" step="0.001" value="2" required></label>
+<label>Zero point<select name="zero"><option value="centre">Centre of the part</option><option value="corner">Lower left corner</option></select></label>
+<button id="go">Make G-code</button>
+</form>
+<section aria-live="polite">
+<p id="error" hidden></p>
+<p id="hint">Choose a DXF file, then press Make G-code. The preview and the files appear here.</p>
+<div id="out" hidden>
+<div id="view"></div>
+<p class="key">Blue: cutter path. Orange: holding tabs. Red cross: X0 Y0.</p>
+<strong id="sum"></strong>
+<ul id="notes"></ul>
+<div class="files"><a class="file" id="air">1. Air cut</a><a class="file" id="cut">2. Cutting program</a></div>
+<p class="key">Run the air cut first. Stay at the machine while it runs.</p>
+</div>
+</section>
+</main>
+<script>
+const $=i=>document.getElementById(i),f=$('f');let urls=[];
+function clear(){$('out').hidden=true;$('error').hidden=true;$('hint').hidden=false}
+f.addEventListener('input',clear);
+f.addEventListener('submit',async e=>{
+  e.preventDefault();clear();const b=$('go');b.disabled=true;b.textContent='Working…';
+  try{
+    const file=f.file.files[0],name=file.name.replace(/\.dxf$/i,'');
+    const dxf=await new Promise((ok,no)=>{const r=new FileReader;r.onload=()=>ok(r.result.split(',')[1]||'');r.onerror=no;r.readAsDataURL(file)});
+    const q={dxf,name};for(const k of['material','thickness','cutter','zero'])q[k]=f[k].value;
+    const a=await fetch('/make',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(q)}),r=await a.json();
+    if(!a.ok)throw new Error(r.error);
+    $('view').innerHTML=r.svg;
+    $('sum').textContent=`${r.width.toFixed(1)} × ${r.height.toFixed(1)} mm, about ${Math.round(r.minutes)} minutes. The simulation passed.`;
+    $('notes').replaceChildren(...r.notes.map(t=>Object.assign(document.createElement('li'),{textContent:t})));
+    urls.forEach(URL.revokeObjectURL);urls=[];
+    for(const[k,t]of[['air','-1-air.nc'],['cut','-2-cut.nc']]){const u=URL.createObjectURL(new Blob([r[k]],{type:'text/plain'}));urls.push(u);$(k).href=u;$(k).download=name+t}
+    $('hint').hidden=true;$('out').hidden=false;
+  }catch(x){$('error').textContent=x.message==='Failed to fetch'?'The program behind this page has stopped. Start it again.':x.message;$('error').hidden=false;$('hint').hidden=true}
+  b.disabled=false;b.textContent='Make G-code';
+});
+</script>
+</html>

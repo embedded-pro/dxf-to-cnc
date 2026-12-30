@@ -1,0 +1,163 @@
+"""Talks to a GRBL 1.1 controller over a serial port."""
+import re
+import time
+
+import serial
+
+from . import simulate
+
+MAX_JOG = {"X": 100.0, "Y": 100.0, "Z": 50.0}
+JOG_FEED = {"X": 500, "Y": 500, "Z": 200}
+
+
+class MachineError(RuntimeError):
+    pass
+
+
+class Grbl:
+    def __init__(self, port, wake=2.0):
+        """`port` is a port name, or an open serial-like object."""
+        self.s = serial.Serial(port, 115200, timeout=0.2, write_timeout=2) if isinstance(port, str) else port
+        time.sleep(wake)  # opening the port restarts most controllers
+        self.s.reset_input_buffer()
+
+    def _line(self):
+        return self.s.readline().decode("ascii", "replace").strip()
+
+    def send(self, text, timeout=5.0):
+        """Send one line and wait for its answer. Return the other lines."""
+        self.s.write((text + "\n").encode("ascii"))
+        out, end = [], time.monotonic() + timeout
+        while time.monotonic() < end:
+            r = self._line()
+            if r == "ok":
+                return out
+            if r.startswith(("error", "ALARM")):
+                raise MachineError(f"The machine answered '{r}' to '{text}'.")
+            if r.startswith("Grbl"):
+                raise MachineError("The controller restarted.")
+            if r and not r.startswith("<"):
+                out.append(r)
+        raise MachineError(f"The machine did not answer '{text}'.")
+
+    def status(self):
+        self.s.write(b"?")
+        end = time.monotonic() + 2
+        while time.monotonic() < end:
+            r = self._line()
+            if r.startswith("ALARM"):
+                raise MachineError(f"The machine stopped with '{r}'.")
+            if r.startswith("<"):
+                return r
+        raise MachineError("The machine does not answer.")
+
+    def state(self):
+        m = re.match(r"<(\w+)", self.status())
+        return m[1] if m else "Unknown"
+
+    def settings(self):
+        return {int(k): float(v) for k, v in re.findall(r"^\$(\d+)=([\d.]+)", "\n".join(self.send("$$")), re.M)}
+
+    def need_idle(self):
+        s = self.state()
+        if s != "Idle":
+            raise MachineError(f"The machine is not ready: its state is {s}. Home or unlock it first.")
+
+    def jog(self, axis, mm):
+        if not 0 < abs(mm) <= MAX_JOG[axis]:
+            raise MachineError(f"Move {axis} by at most {MAX_JOG[axis]:.0f} mm.")
+        self.need_idle()
+        try:
+            self.send(f"$J=G91 G21 {axis}{mm:.3f} F{JOG_FEED[axis]}")
+            while self.state() == "Jog":
+                time.sleep(0.1)
+        except BaseException:
+            self.s.write(b"\x85")
+            raise
+
+    def stop(self):
+        """Hold, then reset. The reset also stops the spindle."""
+        try:
+            self.s.write(b"!")
+            end = time.monotonic() + 3
+            while time.monotonic() < end and not self.status().startswith(("<Hold:0", "<Idle", "<Alarm")):
+                time.sleep(0.1)
+        except Exception:
+            pass
+        finally:
+            self.s.write(b"\x18")
+
+    def _offsets(self):
+        """Work zero in machine coordinates: G54 + G92, and the tool offset on Z."""
+        text = "\n".join(self.send("$#"))
+        out = [0.0, 0.0, 0.0]
+        for name in ("G54", "G92"):
+            m = re.search(rf"\[{name}:([-\d.]+),([-\d.]+),([-\d.]+)\]", text)
+            if not m:
+                raise MachineError("The machine did not report its zero point.")
+            out = [a + float(b) for a, b in zip(out, m.groups())]
+        m = re.search(r"\[TLO:([-\d.]+)", text)
+        out[2] += float(m[1]) if m else 0.0
+        return out
+
+    def check_ready(self, report):
+        """Refuse a program that this machine cannot run. Return warnings."""
+        self.need_idle()
+        s = self.settings()
+        if s.get(32):
+            raise MachineError("Laser mode is on ($32=1). Set $32=0 for a spindle.")
+        zero, notes = self._offsets(), []
+        for i, axis in enumerate("XYZ"):
+            low, high = report.bounds[2 * i], report.bounds[2 * i + 1]
+            travel = s.get(130 + i)
+            if travel is None:
+                raise MachineError("The machine did not report its travel.")
+            if high - low > travel:
+                raise MachineError(f"The program needs {high - low:.0f} mm on {axis}. The machine has {travel:.0f} mm.")
+            if s.get(22) and not (-travel <= low + zero[i] and high + zero[i] <= 0):
+                raise MachineError(
+                    f"The program leaves the travel on {axis}. Home the machine, set the zero again, or move the plate.")
+        if not s.get(22):
+            notes.append("Homing is off, so the position inside the travel is not checked.")
+        return notes
+
+    def dry_run(self, lines):
+        """Let GRBL read every line in its check mode: nothing moves."""
+        self.send("$C")
+        try:
+            for x in lines:
+                self.send(x)
+        finally:
+            # Leaving check mode restarts GRBL. The position stays.
+            self.s.write(b"$C\n" if self.state() == "Check" else b"\x18")
+            end = time.monotonic() + 3
+            while time.monotonic() < end and not self._line().startswith("Grbl"):
+                pass
+            time.sleep(0.2)
+            self.s.reset_input_buffer()
+        self.need_idle()
+
+    def run(self, lines, progress=lambda done, total: None):
+        """Send the program line by line. Any problem or Ctrl+C stops the machine."""
+        self.need_idle()
+        try:
+            for i, x in enumerate(lines, 1):
+                self.send(x, timeout=120)
+                progress(i, len(lines))
+            while self.state() not in ("Idle",):
+                time.sleep(0.2)
+        except BaseException:
+            self.stop()
+            raise
+
+
+def program_lines(text):
+    out = (re.sub(r"\([^()]*\)", "", x).strip() for x in text.splitlines())
+    return [x for x in out if x]
+
+
+def check_file(text):
+    r = simulate.check_motion(text)
+    if not r.ok:
+        raise MachineError("The file fails its check: " + " ".join(r.errors))
+    return r

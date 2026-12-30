@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "dxf-to-cnc"
+version = "0.1.0"
+description = "Turn a DXF plate into checked G-code and send it to a GRBL CNC router"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = ["ezdxf>=1.3", "shapely>=2.0", "pyserial>=3.5"]
+
+[project.optional-dependencies]
+test = ["pytest"]
+
+[project.scripts]
+dxf-to-cnc = "dxf_to_cnc.__main__:main"
+
+[tool.setuptools]
+packages = ["dxf_to_cnc"]
+
+[tool.setuptools.package-data]
+dxf_to_cnc = ["page.html"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
