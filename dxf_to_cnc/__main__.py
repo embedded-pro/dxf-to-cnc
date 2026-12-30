@@ -15,6 +15,7 @@ MACHINE_HELP = """Commands:
   zero xy | zero z     set the work zero here
   ?                    show state and position
   home                 run homing. Check the directions first
+  reset                end a safety stop after a limit switch. Nothing moves
   unlock               clear the alarm lock without homing. Limits are then unknown: move with care
   quit
 Ctrl+C stops a move. The red button on the machine is the real emergency stop."""
@@ -98,6 +99,10 @@ def ports(_):
 
 def machine(a):
     g = grbl.Grbl(a.port)
+    try:
+        g.status()
+    except grbl.MachineError:
+        g.reset()
     info = g.send("$I") + g.send("$$") + g.send("$#")
     name = time.strftime("grbl-settings-%Y%m%d-%H%M%S.txt")
     Path(name).write_text("\n".join(info) + "\n", encoding="utf-8")
@@ -121,6 +126,9 @@ def machine(a):
                 if input("Path clear, hand near the red button? Type yes: ").strip().lower() == "yes":
                     g.send("$H", 90)
                     print(g.status())
+            elif c == "reset":
+                g.reset()
+                print(g.status())
             elif c == "unlock":
                 print("\n".join(g.send("$X")))
             elif c:

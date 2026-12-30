@@ -14,12 +14,20 @@ class MachineError(RuntimeError):
     pass
 
 
+def open_port(name):
+    """Open without the DTR signal: DTR restarts the controller, and it then forgets its position."""
+    s = serial.Serial(None, 115200, timeout=0.2, write_timeout=2)
+    s.port, s.dtr, s.rts = name, False, False
+    s.open()
+    return s
+
+
 class Grbl:
     def __init__(self, port, wake=2.0, spindle=False):
         """`port` is a port name, or an open serial-like object. Without `spindle`, no command can start the spindle."""
         self.spindle = spindle
-        self.s = serial.Serial(port, 115200, timeout=0.2, write_timeout=2) if isinstance(port, str) else port
-        time.sleep(wake)  # opening the port restarts most controllers
+        self.s = open_port(port) if isinstance(port, str) else port
+        time.sleep(wake)  # some controllers restart anyway
         self.s.reset_input_buffer()
 
     def _line(self):
@@ -52,7 +60,8 @@ class Grbl:
                 raise MachineError(f"The machine stopped with '{r}'.")
             if r.startswith("<"):
                 return r
-        raise MachineError("The machine does not answer.")
+        raise MachineError("The machine does not answer. Is it on? A limit switch can also have stopped it: "
+                           "type 'reset' in the machine command, then home again.")
 
     def lock_spindle(self):
         """Switch the spindle off and let the controller confirm it."""
@@ -81,6 +90,12 @@ class Grbl:
         s = self.state()
         if s != "Idle":
             raise MachineError(f"The machine is not ready: its state is {s}. Home or unlock it first.")
+
+    def reset(self):
+        """End a safety stop. Nothing moves."""
+        self.s.write(b"\x18")
+        time.sleep(1.5)
+        self.s.reset_input_buffer()
 
     def jog(self, axis, mm):
         if not 0 < abs(mm) <= MAX_JOG[axis]:

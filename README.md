@@ -45,6 +45,9 @@ dxf-to-cnc machine COM5
 This saves the controller's settings to a file. Then it waits for small moves, such as `x 10`. Check that X+ moves the
 cutter right, Y+ brings the table towards you and Z+ lifts the cutter. Only then type `home`.
 
+Find out which switches your machine has. An end without a switch has no protection: measure the travel, set `$130` to
+`$132` a little below it, and turn on soft limits with `$20=1`.
+
 ## 2. Make the programs
 
 On a page on your own computer:

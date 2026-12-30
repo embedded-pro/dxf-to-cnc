@@ -119,6 +119,21 @@ def test_unsafe_file_is_refused():
         grbl.check_file("G21 G90 G94 G17 G54\nG0 Z5\nG0 Z-5\nM30\n")
 
 
+def test_opening_the_port_does_not_restart_the_controller(monkeypatch):
+    seen = []
+
+    class Port:
+        def __init__(self, port, *a, **k):
+            assert port is None
+
+        def open(self):
+            seen.append((self.port, self.dtr, self.rts))
+
+    monkeypatch.setattr(grbl.serial, "Serial", Port)
+    grbl.open_port("COM6")
+    assert seen == [("COM6", False, False)]
+
+
 # Dry run: the spindle must stay off.
 
 @pytest.mark.parametrize("box", [False, True])
