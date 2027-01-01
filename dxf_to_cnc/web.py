@@ -62,7 +62,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(400, {"error": f"A value is missing: {e}"})
         except ValueError as e:
             return self._json(400, {"error": str(e)})
-        self._json(200, dict(width=r.size[0], height=r.size[1], minutes=r.minutes, air=r.air, cut=r.cut,
+        self._json(200, dict(width=r.size[0], height=r.size[1], minutes=r.minutes, air=r.air, cut=r.cut, draw=r.draw,
                              svg=r.svg, track=r.track, notes=r.notes))
 
     def log_message(self, *args):

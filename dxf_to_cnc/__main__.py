@@ -27,7 +27,7 @@ def make(a):
     r = service.make(str(src), src.stem, a.material, a.thickness, a.cutter, a.zero, a.layer, **changes)
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
-    for tail, text in (("-1-air.nc", r.air), ("-2-cut.nc", r.cut), (".svg", r.svg)):
+    for tail, text in (("-0-draw.nc", r.draw), ("-1-air.nc", r.air), ("-2-cut.nc", r.cut), (".svg", r.svg)):
         (out / (src.stem + tail)).write_text(text, encoding="utf-8")
         print("Wrote", out / (src.stem + tail))
     print(f"Part {r.size[0]:.1f} x {r.size[1]:.1f} mm, about {r.minutes:.0f} minutes. The simulation passed.")
@@ -155,9 +155,11 @@ def send(a):
     print("The controller now reads the whole program without moving...")
     g.dry_run(lines)
     print("It accepts every line.")
-    word = "cut" if report.spindle or z0 < 0 else "air"
+    word = "cut" if report.spindle or z0 < 0 else "draw" if z0 < 2 else "air"
     if word == "cut":
         print("THE SPINDLE WILL START. Plate clamped, clamps clear, glasses on? Stay at the machine until it ends.")
+    elif word == "draw":
+        print("Pen drawing, spindle off. Is the cutter out, and the pen tip just on the paper at Z zero?")
     else:
         print("Air cut, spindle off. Watch that the cutter stays above the plate and clear of the clamps.")
     if input(f"Hand near the red button. Type {word} to start: ").strip().lower() != word:

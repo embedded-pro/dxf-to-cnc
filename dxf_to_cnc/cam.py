@@ -181,6 +181,18 @@ def _cut(path, j, lift):
     return out
 
 
+def drawing(part, name="PART"):
+    """Draw the true shape once with a pen. Z0 is the pen on the paper; no command starts the spindle."""
+    name = "".join(c for c in name.upper() if c.isalnum() or c in " -_")[:40]
+    out = [f"({name} - PEN DRAWING, SPINDLE OFF)", "G21 G90 G94 G17 G54", "M5", "G0 Z5.000"]
+    for ring in (*part.interiors, part.exterior):
+        pts = list(ring.simplify(0.005).coords)
+        out += ["G0 X%.3f Y%.3f" % pts[0][:2], "G0 Z1.000", "G1 Z0.000 F200"]
+        out += ["G1 X%.3f Y%.3f F500" % p[:2] for p in pts[1:]]
+        out.append("G0 Z5.000")
+    return "\n".join([*out, "M5", "G0 Z15.000", "G0 X0 Y0", "M30"]) + "\n"
+
+
 def gcode(paths, j, name="PART", air=False):
     lift = AIR_LIFT if air else 0.0
     name = "".join(c for c in name.upper() if c.isalnum() or c in " -_")[:40]

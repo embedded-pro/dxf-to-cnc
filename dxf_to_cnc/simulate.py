@@ -141,6 +141,18 @@ def check_air(text):
     return r
 
 
+def check_drawing(text, part):
+    """The pen must follow every edge of the part, never go below the paper and never use the spindle."""
+    r = check_motion(text)
+    if r.spindle or (r.moves and r.bounds[4] < 0):
+        r.errors.append("The drawing starts the spindle or presses into the paper.")
+    lines = [LineString([m.a[:2], m.b[:2]]) for m in r.moves if max(m.a[2], m.b[2]) <= 0 and m.a[:2] != m.b[:2]]
+    drawn = unary_union(lines)
+    if drawn.is_empty or drawn.hausdorff_distance(part.boundary) > 0.05:
+        r.errors.append("The drawing is not the shape of the part.")
+    return r
+
+
 def track(report, cutter):
     """The moves with their times, for the player."""
     t, out = 0.0, []

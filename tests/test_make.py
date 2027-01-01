@@ -35,6 +35,15 @@ def test_air_cut_has_the_same_path_without_the_spindle(plate):
     assert "M3 " not in r.air and simulate.parse(r.air).bounds[4] > 3
 
 
+def test_pen_drawing_is_the_true_shape(plate):
+    part, _ = drawing.load(plate)
+    text = cut(plate).draw
+    r = simulate.check_drawing(text, part)
+    assert r.ok and not r.spindle and r.bounds[:5] == pytest.approx((-22, 22, -22, 22, 0))
+    mirrored = re.sub(r"X(-?[\d.]+)", lambda m: f"X{-float(m[1]):.3f}", text)
+    assert "not the shape" in " ".join(simulate.check_drawing(mirrored, part).errors)
+
+
 def test_lines_and_arcs_join_to_one_outline():
     def draw(m):
         m.add_line((0, 0), (40, 0))

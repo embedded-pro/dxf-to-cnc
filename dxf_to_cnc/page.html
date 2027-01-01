@@ -50,7 +50,7 @@ h2{font-size:18px;margin:18px 0 8px}
 <div id="play"></div>
 <strong id="sum"></strong>
 <ul id="notes"></ul>
-<div class="files"><a class="file" id="air">1. Air cut</a><a class="file" id="cut">2. Cutting program</a></div>
+<div class="files"><a class="file" id="draw">Pen drawing</a><a class="file" id="air">1. Air cut</a><a class="file" id="cut">2. Cutting program</a></div>
 <p class="key">Run the air cut first. Stay at the machine while it runs.</p>
 </div>
 </section>
@@ -72,7 +72,7 @@ f.addEventListener('submit',async e=>{
     $('sum').textContent=`${r.width.toFixed(1)} × ${r.height.toFixed(1)} mm, about ${Math.round(r.minutes)} minutes. The simulation passed.`;
     $('notes').replaceChildren(...r.notes.map(t=>Object.assign(document.createElement('li'),{textContent:t})));
     urls.forEach(URL.revokeObjectURL);urls=[];
-    for(const[k,t]of[['air','-1-air.nc'],['cut','-2-cut.nc']]){const u=URL.createObjectURL(new Blob([r[k]],{type:'text/plain'}));urls.push(u);$(k).href=u;$(k).download=name+t}
+    for(const[k,t]of[['draw','-0-draw.nc'],['air','-1-air.nc'],['cut','-2-cut.nc']]){const u=URL.createObjectURL(new Blob([r[k]],{type:'text/plain'}));urls.push(u);$(k).href=u;$(k).download=name+t}
     $('play').replaceChildren(document.createElement('div'));player($('play').firstChild,r.track);
     $('hint').hidden=true;$('out').hidden=false;
   }catch(x){$('error').textContent=x.message==='Failed to fetch'?'The program behind this page has stopped. Start it again.':x.message;$('error').hidden=false;$('hint').hidden=true}

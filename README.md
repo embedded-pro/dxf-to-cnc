@@ -95,7 +95,19 @@ dxf-to-cnc dry-run COM5 plate-2-cut.nc
 that is left. The controller must confirm that the spindle is off before the first move. If the controller reports
 the spindle on during the run, the machine stops. Software cannot see a hand switch on the spindle.
 
-## 5. Cut
+## 5. Draw with a pen
+
+`make` also writes `plate-0-draw.nc`. It draws the true shape once, so you can measure it and see if it is mirrored.
+
+1. Unplug the spindle and take the cutter out. Fix a fine pen to the spindle, upright.
+2. Tape paper on something soft, such as a few sheets of cardboard.
+3. Home. Set `zero xy` in the middle of the paper, and `zero z` where the pen just draws a line.
+
+```bash
+dxf-to-cnc send COM5 plate-0-draw.nc
+```
+
+## 6. Cut
 
 ```bash
 dxf-to-cnc send COM5 plate-2-cut.nc

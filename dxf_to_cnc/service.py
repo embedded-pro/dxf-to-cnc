@@ -10,6 +10,7 @@ class Result:
     minutes: float
     air: str
     cut: str
+    draw: str
     svg: str
     track: dict
     notes: list = field(default_factory=list)
@@ -24,13 +25,15 @@ def make(source, name, material, thickness, cutter, zero="centre", layer=None, *
     paths, more = cam.plan(part, j)
     cut, air = cam.gcode(paths, j, name), cam.gcode(paths, j, name, air=True)
     r, a = simulate.check(cut, part, thickness, cutter, j.through), simulate.check_air(air)
-    if not (r.ok and a.ok):
-        raise ValueError("The simulation refused the program: " + " ".join(r.errors + a.errors))
+    draw = cam.drawing(part, name)
+    d = simulate.check_drawing(draw, part)
+    if not (r.ok and a.ok and d.ok):
+        raise ValueError("The simulation refused the program: " + " ".join(r.errors + a.errors + d.errors))
     x0, y0, x1, y1 = part.bounds
     notes += more
     if material != "mdf":
         notes.append("The values for this material are cautious and not tested. Cut the part in MDF first.")
-    return Result((x1 - x0, y1 - y0), r.minutes, air, cut, preview(part, r, cutter, j.tab_top),
+    return Result((x1 - x0, y1 - y0), r.minutes, air, cut, draw, preview(part, r, cutter, j.tab_top),
                   simulate.track(r, cutter), notes)
 
 
