@@ -20,7 +20,7 @@ dxf-to-cnc = "dxf_to_cnc.__main__:main"
 packages = ["dxf_to_cnc"]
 
 [tool.setuptools.package-data]
-dxf_to_cnc = ["page.html", "player.js"]
+dxf_to_cnc = ["page.html", "app.js", "view3d.js", "player.js", "vendor/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

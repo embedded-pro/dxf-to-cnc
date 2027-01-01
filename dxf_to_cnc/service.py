@@ -13,6 +13,7 @@ class Result:
     draw: str
     svg: str
     track: dict
+    draw_track: dict
     notes: list = field(default_factory=list)
 
 
@@ -34,7 +35,18 @@ def make(source, name, material, thickness, cutter, zero="centre", layer=None, *
     if material != "mdf":
         notes.append("The values for this material are cautious and not tested. Cut the part in MDF first.")
     return Result((x1 - x0, y1 - y0), r.minutes, air, cut, draw, preview(part, r, cutter, j.tab_top),
-                  simulate.track(r, cutter), notes)
+                  simulate.track(r, cutter), simulate.track(d, 0.5), notes)
+
+
+def open_program(text, cutter):
+    """Read G-code from any source. Return what the page shows; a faulty program still gives its errors."""
+    r = simulate.check_motion(text)
+    if not r.moves:
+        raise ValueError(" ".join(r.errors) or "There are no moves in this program.")
+    low = r.bounds[4]
+    kind = "cut" if r.spindle or low < 0 else "draw" if low < 2 else "air"
+    return dict(kind=kind, errors=r.errors, minutes=r.minutes, bounds=r.bounds,
+                track=simulate.track(r, 0.5 if kind == "draw" else cutter))
 
 
 def preview(part, report, cutter, tab_top):

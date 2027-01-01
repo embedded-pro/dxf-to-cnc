@@ -12,6 +12,13 @@ from .control import Control
 LIMIT = 10_000_000
 PAGE = Path(__file__).with_name("page.html")
 PLAYER = Path(__file__).with_name("player.js")
+FILES = {
+    "/": (PAGE, "text/html; charset=utf-8"),
+    "/app.js": (Path(__file__).with_name("app.js"), "text/javascript; charset=utf-8"),
+    "/view3d.js": (Path(__file__).with_name("view3d.js"), "text/javascript; charset=utf-8"),
+    "/three.js": (Path(__file__).parent / "vendor" / "three.module.min.js", "text/javascript; charset=utf-8"),
+    "/orbit.js": (Path(__file__).parent / "vendor" / "OrbitControls.js", "text/javascript; charset=utf-8"),
+}
 
 
 def player_page(name, track):
@@ -43,18 +50,17 @@ class Handler(BaseHTTPRequestHandler):
         self._reply(code, json.dumps(data).encode(), "application/json")
 
     def do_GET(self):
-        if self._local() and self.path == "/":
-            self._reply(200, PAGE.read_bytes(), "text/html; charset=utf-8")
+        if self._local() and self.path in FILES:
+            file, kind = FILES[self.path]
+            self._reply(200, file.read_bytes(), kind)
         elif self._local() and self.path == "/machine":
             self._json(200, self.control.state())
-        elif self._local() and self.path == "/player.js":
-            self._reply(200, PLAYER.read_bytes(), "text/javascript; charset=utf-8")
         else:
             self._reply(404, b"Not found", "text/plain")
 
     def do_POST(self):
         size = int(self.headers.get("Content-Length") or 0)
-        if not self._local() or self.path not in ("/make", "/machine") or self.headers.get("Content-Type") != "application/json":
+        if not self._local() or self.path not in ("/make", "/open", "/machine") or self.headers.get("Content-Type") != "application/json":
             return self._json(404, {"error": "Not found"})
         if not 0 < size <= LIMIT:
             return self._json(413, {"error": "The file is larger than 7 MB."})
@@ -64,6 +70,11 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(400, {"error": "Not readable."})
         if self.path == "/machine":
             return self._machine(q)
+        if self.path == "/open":
+            try:
+                return self._json(200, service.open_program(str(q["text"]), float(q["cutter"])))
+            except (KeyError, TypeError, ValueError) as e:
+                return self._json(400, {"error": str(e)})
         try:
             changes = {k: float(q[k]) for k in ("feed", "plunge", "depth") if q.get(k)}
             r = service.make(base64.b64decode(q["dxf"]), str(q["name"]), str(q["material"]), float(q["thickness"]),
@@ -73,7 +84,7 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError as e:
             return self._json(400, {"error": str(e)})
         self._json(200, dict(width=r.size[0], height=r.size[1], minutes=r.minutes, air=r.air, cut=r.cut, draw=r.draw,
-                             svg=r.svg, track=r.track, notes=r.notes))
+                             track=r.track, draw_track=r.draw_track, notes=r.notes))
 
     def _machine(self, q):
         try:
@@ -100,3 +111,5 @@ def serve(port):
         s.serve_forever()
     except KeyboardInterrupt:
         pass
+    finally:
+        s.RequestHandlerClass.control.stop()

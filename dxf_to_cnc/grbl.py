@@ -1,5 +1,6 @@
 """Talks to a GRBL 1.1 controller over a serial port."""
 import re
+import threading
 import time
 
 import serial
@@ -11,6 +12,10 @@ JOG_FEED = {"X": 500, "Y": 500, "Z": 200}
 
 
 class MachineError(RuntimeError):
+    pass
+
+
+class Cancelled(MachineError):
     pass
 
 
@@ -26,6 +31,8 @@ class Grbl:
     def __init__(self, port, wake=2.0, spindle=False):
         """`port` is a port name, or an open serial-like object. Without `spindle`, no command can start the spindle."""
         self.spindle = spindle
+        self.cancel = threading.Event()  # set by another thread: the running program stops
+        self.last = ""
         self.s = open_port(port) if isinstance(port, str) else port
         time.sleep(wake)  # some controllers restart anyway
         self.s.reset_input_buffer()
@@ -40,6 +47,8 @@ class Grbl:
         self.s.write((text + "\n").encode("ascii"))
         out, end = [], time.monotonic() + timeout
         while time.monotonic() < end:
+            if self.cancel.is_set():
+                raise Cancelled("Stopped.")
             r = self._line()
             if r == "ok":
                 return out
@@ -59,6 +68,7 @@ class Grbl:
             if r.startswith("ALARM"):
                 raise MachineError(f"The machine stopped with '{r}'.")
             if r.startswith("<"):
+                self.last = r
                 return r
         raise MachineError("The machine does not answer. Is it on? A limit switch can also have stopped it: "
                            "type 'reset' in the machine command, then home again.")
@@ -120,6 +130,7 @@ class Grbl:
 
     def stop(self):
         """Hold, then reset. The reset also stops the spindle."""
+        self.cancel.clear()
         try:
             self.s.write(b"!")
             end = time.monotonic() + 3
@@ -192,6 +203,8 @@ class Grbl:
                     seen = time.monotonic()
                 progress(i, len(lines))
             while self.state() != "Idle":
+                if self.cancel.is_set():
+                    raise Cancelled("Stopped.")
                 if not self.spindle:
                     self.check_spindle_off()
                 time.sleep(0.2)
@@ -200,9 +213,7 @@ class Grbl:
             raise
 
 
-def program_lines(text):
-    out = (re.sub(r"\([^()]*\)", "", x).strip() for x in text.splitlines())
-    return [x for x in out if x]
+program_lines = simulate.clean
 
 
 def check_file(text):

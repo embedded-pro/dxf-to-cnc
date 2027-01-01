@@ -24,8 +24,7 @@ def program(text, clear=CLEAR, box=False):
 
 def _lifted(text, lift):
     out = ["M5"]
-    for raw in text.splitlines():
-        x = re.sub(r"\([^()]*\)", "", raw).strip()
+    for x in simulate.clean(text):
         x = re.sub(r"M0*3(?!\d)|S[+-]?[\d.]+", "", x).strip()
         x = re.sub(r"Z([+-]?[\d.]+)", lambda m: f"Z{float(m[1]) + lift:.3f}", x)
         if x and not x.startswith("G4"):

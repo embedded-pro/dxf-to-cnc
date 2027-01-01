@@ -56,6 +56,8 @@ class Fake:
                 raise KeyboardInterrupt
         if x == "$H" and hasattr(self, "slow"):
             return
+        if self.state != "Check" and len(self.ran) == getattr(self, "mute_at", -1):
+            return
         self.out.append("ok")
 
 

@@ -170,7 +170,8 @@ def test_checker_finds_a_missing_hole(checked):
 @pytest.mark.parametrize("old, new, message", [
     ("M3 S10000", "", "spindle off"),
     ("G0 Z5.000\n(", "G0 Z0.700\n(", "too low"),
-    ("G4 P5", "G2 X1 Y1 I1", "does not allow"),
+    ("G4 P5", "G28 X1", "does not allow"),
+    ("G4 P5", "G2 X9 Y1 I1 F100", "no clear centre"),
     ("G4 P5", "$H", "cannot read"),
     ("G21 ", "", "units and mode"),
     ("M5\nG0 Z15.000\nG0 X0 Y0\nM30", "G0 Z15.000", "stop the spindle"),
@@ -179,3 +180,17 @@ def test_checker_finds_bad_programs(checked, old, new, message):
     text, part = checked
     assert old in text
     assert message in errors(text.replace(old, new), part)
+
+
+@pytest.mark.parametrize("word, side", [("G2", 1), ("G3", -1)])
+def test_arcs_go_the_right_way(word, side):
+    text = f"G21 G90 G94 G17 G54\nG0 Z5\nG0 X-10 Y0\n{word} X10 Y0 I10 J0 F100 ; half a circle\nM30\n"
+    r = simulate.parse(text)
+    assert r.ok and r.bounds[1] == 10
+    assert max(side * m.b[1] for m in r.moves) == pytest.approx(10, abs=0.05)
+    assert min(side * m.b[1] for m in r.moves) == pytest.approx(0, abs=1e-6)
+
+
+def test_full_circle_helix():
+    r = simulate.parse("G21 G90 G94 G17 G54\nG0 Z5\nG0 X5 Y0\ng3 x5 y0 z3 i-5 j0 f100\nM2\n")
+    assert r.ok and r.bounds[:5] == pytest.approx((-5, 5, -5, 5, 3), abs=0.02)

@@ -6,7 +6,8 @@ from dataclasses import dataclass, field
 from shapely.geometry import LineString, Point, box
 from shapely.ops import unary_union
 
-ALLOWED = {"G0", "G1", "G4", "G17", "G21", "G54", "G90", "G94", "M3", "M5", "M30"}
+ALLOWED = {"G0", "G1", "G2", "G3", "G4", "G17", "G21", "G54", "G90", "G94", "M3", "M5", "M9", "M2", "M30"}
+MOTIONS = ("G0", "G1", "G2", "G3")
 START = {"G17", "G21", "G54", "G90", "G94"}
 RAPID_SPEED = 1000.0
 GOUGE = 0.03
@@ -19,6 +20,7 @@ class Move:
     b: tuple
     feed: float
     spindle: bool
+    line: int = 0  # number in clean()
 
 
 @dataclass
@@ -34,14 +36,38 @@ class Report:
         return not self.errors
 
 
+def clean(text):
+    """The lines that go to the machine: no comments, no empty lines."""
+    out = (re.sub(r"\([^()]*\)|;.*", "", x).strip().upper() for x in text.splitlines())
+    return [x for x in out if x and x != "%"]
+
+
+def _arc(a, b, i, j, clockwise):
+    """Points on an arc in XY. Z changes evenly."""
+    cx, cy = a[0] + i, a[1] + j
+    radius = math.hypot(i, j)
+    if radius < 1e-6 or abs(math.dist(b[:2], (cx, cy)) - radius) > 0.02:
+        return None
+    start = math.atan2(a[1] - cy, a[0] - cx)
+    sweep = (math.atan2(b[1] - cy, b[0] - cx) - start) % (2 * math.pi)
+    if sweep < 1e-6 or math.dist(a[:2], b[:2]) < 1e-6:
+        sweep = 2 * math.pi
+    elif clockwise:
+        sweep = 2 * math.pi - sweep
+    if clockwise:
+        sweep = -sweep
+    n = max(4, math.ceil(abs(sweep) / (2 * math.acos(max(0.0, 1 - 0.005 / max(radius, 0.01))))))
+    out = [(cx + radius * math.cos(start + sweep * k / n), cy + radius * math.sin(start + sweep * k / n),
+            a[2] + (b[2] - a[2]) * k / n) for k in range(1, n)]
+    return [*out, b]
+
+
 def parse(text):
     """Return a Report with the moves and every line that this tool does not allow."""
     r = Report()
     pos, feed, motion, on, seen, ended = (0.0, 0.0, None), 0.0, None, False, set(), False
-    for n, raw in enumerate(text.splitlines(), 1):
-        line = re.sub(r"\([^()]*\)", "", raw).strip()
-        if not line:
-            continue
+    for n, line in enumerate(clean(text), 1):
+        raw = line
         if ended:
             r.errors.append(f"Line {n}: there is text after the program end.")
             break
@@ -50,7 +76,7 @@ def parse(text):
             break
         words = [(c, float(v)) for c, v in re.findall(r"([A-Z])([+-]?[\d.]+)", line)]
         codes = {f"{c}{v:g}" for c, v in words if c in "GM"}
-        if codes - ALLOWED or {c for c, _ in words} - set("GMXYZFSP"):
+        if codes - ALLOWED or {c for c, _ in words} - set("GMXYZFSPIJ"):
             r.errors.append(f"Line {n}: '{raw[:40]}' uses a command that this tool does not allow.")
             break
         seen |= codes
@@ -58,16 +84,16 @@ def parse(text):
         feed = d.get("F", feed)
         if "M3" in codes:
             on = r.spindle = True
-        if codes & {"M5", "M30"}:
+        if codes & {"M5", "M2", "M30"}:
             on = False
-        ended = "M30" in codes
-        motion = "G0" if "G0" in codes else "G1" if "G1" in codes else motion
+        ended = bool(codes & {"M2", "M30"})
+        motion = next((m for m in MOTIONS if m in codes), motion)
         if "G4" in codes or not d.keys() & set("XYZ"):
             continue
         if START - seen:
             r.errors.append(f"Line {n}: moves before units and mode are set.")
             break
-        if motion is None or (motion == "G1" and feed <= 0):
+        if motion is None or (motion != "G0" and feed <= 0):
             r.errors.append(f"Line {n}: a move without a type or feed.")
             break
         new = (d.get("X", pos[0]), d.get("Y", pos[1]), d.get("Z", pos[2]))
@@ -76,8 +102,15 @@ def parse(text):
                 r.errors.append(f"Line {n}: the first move must lift Z to a safe height.")
                 break
             pos = (0.0, 0.0, new[2])
-        r.moves.append(Move(motion == "G0", pos, new, feed, on))
-        pos = new
+        points = [new]
+        if motion in ("G2", "G3"):
+            points = _arc(pos, new, d.get("I", 0.0), d.get("J", 0.0), motion == "G2")
+            if points is None:
+                r.errors.append(f"Line {n}: this arc has no clear centre. Use I and J.")
+                break
+        for p in points:
+            r.moves.append(Move(motion == "G0", pos, p, feed, on, n))
+            pos = p
     if not r.errors and (not ended or on or not r.moves):
         r.errors.append("The program does not stop the spindle and end.")
     if r.moves:
@@ -154,7 +187,7 @@ def check_drawing(text, part):
 
 
 def track(report, cutter):
-    """The moves with their times, for the player."""
+    """The moves with their times, for the viewers."""
     t, out = 0.0, []
     for m in report.moves:
         t += math.dist(m.a, m.b) / (RAPID_SPEED if m.rapid else m.feed)

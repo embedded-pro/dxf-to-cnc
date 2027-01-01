@@ -33,7 +33,7 @@ def test_page_and_programs(ask, plate):
     assert ask("GET", "/")[0] == 200
     code, body = ask("POST", "/make", job(plate))
     r = json.loads(body)
-    assert code == 200 and "M30" in r["cut"] and r["svg"].startswith("<svg")
+    assert code == 200 and "M30" in r["cut"] and len(r["draw_track"]["moves"]) > 50
 
 
 def test_a_problem_is_explained(ask, plate):

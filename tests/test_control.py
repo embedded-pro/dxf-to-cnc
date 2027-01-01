@@ -5,7 +5,7 @@ from types import SimpleNamespace
 import pytest
 from test_grbl import Fake
 
-from dxf_to_cnc import control, grbl
+from dxf_to_cnc import control, grbl, service
 
 
 @pytest.fixture
@@ -102,3 +102,59 @@ def test_no_button_reaches_the_spindle(made):
         c._g.send("M3 S1000")
     with pytest.raises(grbl.MachineError, match="Unknown button"):
         c.do("send", {})
+
+
+def wait(c, *phases):
+    end = time.time() + 20
+    while time.time() < end:
+        s = c.state()
+        if s.get("job", {}).get("phase") in phases:
+            return s
+        time.sleep(0.02)
+    raise AssertionError(c.state())
+
+
+@pytest.fixture
+def programs(plate):
+    return service.make(plate, "part", "mdf", 6, 2)
+
+
+@pytest.mark.parametrize("mode, program", [("draw", "draw"), ("dry", "cut"), ("dry", "draw")])
+def test_run_from_the_page_without_the_spindle(made, programs, mode, program):
+    c, f = made
+    c.do("home", {})
+    c.do("run", {"mode": mode, "text": getattr(programs, program)})
+    assert wait(c, "done", "failed")["job"] == {"mode": mode, "phase": "done", "done": 1.0, "error": ""}
+    assert f.speed == 0 and f.ran[-1] == "M30" and not any("M3" in x.split() for x in f.ran)
+    c.do("jog", {"axis": "Z", "mm": 1})
+
+
+def test_a_cutting_program_never_runs_as_a_drawing(made, programs):
+    c, f = made
+    c.do("home", {})
+    with pytest.raises(grbl.MachineError, match="cuts"):
+        c.do("run", {"mode": "draw", "text": programs.cut})
+    assert f.ran == ["$H"]
+
+
+def test_run_needs_homing(made, programs):
+    c, f = made
+    with pytest.raises(grbl.MachineError, match="Home first"):
+        c.do("run", {"mode": "draw", "text": programs.draw})
+    c.do("home", {})
+    assert f.ran == ["$H"]
+
+
+def test_stop_ends_a_running_program(made, programs):
+    c, f = made
+    c.do("home", {})
+    f.mute_at = 40
+    c.do("run", {"mode": "draw", "text": programs.draw})
+    wait(c, "run")
+    while len(f.ran) < 40:
+        time.sleep(0.01)
+    with pytest.raises(grbl.MachineError, match="busy"):
+        c.do("jog", {"axis": "X", "mm": 1})
+    c.do("stop", {})
+    assert wait(c, "stopped", "failed")["job"]["phase"] == "stopped"
+    assert f.real[-1] == b"\x18" and f.real[0] == b"!" and len(f.ran) == 40
