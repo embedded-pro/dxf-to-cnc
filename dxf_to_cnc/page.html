@@ -27,6 +27,21 @@ li{margin:4px 0}
 h2{font-size:18px;margin:18px 0 8px}
 #play canvas{width:100%;max-height:56vh;object-fit:contain}
 .bar{display:flex;flex-wrap:wrap;gap:10px;margin:8px 0}.bar button,.bar select{width:auto}.bar input{flex:1;min-width:140px;padding:0}
+[hidden]{display:none!important}
+#m{grid-column:1/-1;min-height:0}#m h2{margin-top:0}
+.row{display:flex;flex-wrap:wrap;gap:12px;align-items:end}.row button{width:auto}.top{position:sticky;top:0;background:var(--card);padding:6px 0;z-index:1;justify-content:space-between;align-items:center;font-size:18px}
+#stop{background:#b3122b;min-height:52px;min-width:150px;font-size:18px}
+table{width:100%;max-width:620px;border-collapse:collapse;margin:12px 0;font-variant-numeric:tabular-nums}
+th{text-align:left;font-weight:400;color:var(--soft);font-size:14px}td,thead th+th{text-align:right;width:22%}.big td{font-size:24px;font-weight:600}
+.pads{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(250px,1fr))}
+fieldset{border:1px solid var(--line);border-radius:8px;padding:12px;margin:0;display:grid;gap:12px;align-content:start;min-width:0}
+.steps{display:flex;gap:6px}.steps label{flex:1;display:block;color:var(--ink)}.steps input{position:absolute;opacity:0;width:1px;min-height:0;padding:0}
+.steps span{display:block;text-align:center;padding:9px 0;border:1px solid var(--line);border-radius:6px;cursor:pointer}
+.steps input:checked+span{background:var(--ink);color:var(--card);border-color:var(--ink)}.steps input:focus-visible+span{outline:3px solid var(--go);outline-offset:2px}
+.pad{display:grid;gap:8px;grid-template:". u ." 64px "l . r" 64px ". d ." 64px/1fr 1fr 1fr}.one{grid-template:"u" 64px "." 64px "d" 64px/1fr}
+.j{padding:4px}.j small{display:block;font-weight:400;font-size:12px}
+.quiet,.z{background:transparent;border:1px solid var(--line);color:var(--ink)}
+#merr{color:var(--bad);font-weight:600;min-height:1.5em;margin:10px 0 0}
 .now{font-variant-numeric:tabular-nums;white-space:pre-wrap;margin:4px 0 14px;min-height:1.5em}
 @media(max-width:760px){main{grid-template-columns:1fr}}
 </style>
@@ -54,6 +69,34 @@ h2{font-size:18px;margin:18px 0 8px}
 <p class="key">Run the air cut first. Stay at the machine while it runs.</p>
 </div>
 </section>
+<section id="m">
+<h2>Machine</h2>
+<p class="key">The spindle stays locked off here. Keep a hand near the red button. Stop needs the computer and the cable to work.</p>
+<div id="off" class="row"><label>Port<select id="port"></select></label><button type="button" id="connect">Connect</button></div>
+<div id="on" hidden>
+<div class="row top"><strong id="st"></strong><button type="button" id="stop">Stop</button></div>
+<table><thead><tr><th></th><th>X</th><th>Y</th><th>Z</th></tr></thead><tbody>
+<tr class="big"><th>From work zero</th><td></td><td></td><td></td></tr><tr><th>Machine</th><td></td><td></td><td></td></tr></tbody></table>
+<div class="pads">
+<fieldset><legend>Start here</legend><button type="button" id="home">Home</button>
+<p class="key">Home after switching on, after the red button, and after turning an axis by hand.</p>
+<button type="button" class="quiet" id="reset">Clear a safety stop</button>
+<button type="button" class="quiet" id="disc">Disconnect</button>
+<p class="key">Disconnect before you run a program from the command line.</p></fieldset>
+<fieldset><legend>X and Y</legend><div class="steps" id="sxy"></div><div class="pad">
+<button type="button" class="j" data-a="Y" data-s="1" style="grid-area:u">Y+<small>table to you</small></button>
+<button type="button" class="j" data-a="X" data-s="-1" style="grid-area:l">X−<small>left</small></button>
+<button type="button" class="j" data-a="X" data-s="1" style="grid-area:r">X+<small>right</small></button>
+<button type="button" class="j" data-a="Y" data-s="-1" style="grid-area:d">Y−<small>table to back</small></button></div>
+<button type="button" class="z" data-z="XY">Set X0 Y0 here</button></fieldset>
+<fieldset><legend>Z</legend><div class="steps" id="sz"></div><div class="pad one">
+<button type="button" class="j" data-a="Z" data-s="1" style="grid-area:u">Z+<small>up</small></button>
+<button type="button" class="j" data-a="Z" data-s="-1" style="grid-area:d">Z−<small>down</small></button></div>
+<button type="button" class="z" data-z="Z">Set Z0 here</button></fieldset>
+
+</div></div>
+<p id="merr" role="alert"></p>
+</section>
 </main>
 <script src="/player.js"></script>
 <script>
@@ -78,5 +121,42 @@ f.addEventListener('submit',async e=>{
   }catch(x){$('error').textContent=x.message==='Failed to fetch'?'The program behind this page has stopped. Start it again.':x.message;$('error').hidden=false;$('hint').hidden=true}
   b.disabled=false;b.textContent='Make G-code';
 });
+
+const steps=(id,list,on)=>$(id).innerHTML=list.map(v=>`<label><input type="radio" name="${id}" value="${v}" ${v===on?'checked':''}><span>${v} mm</span></label>`).join('');
+steps('sxy',[0.1,1,10,50],1);steps('sz',[0.1,1,5,10],1);
+const all=q=>[...document.querySelectorAll(q)],val=id=>+document.querySelector(`[name=${id}]:checked`).value;
+const NAMES={Idle:'Ready',Jog:'Moving',Run:'Moving',Home:'Homing: wait',Alarm:'Locked: home first',Hold:'On hold',Silent:'No answer',Check:'Checking'};
+let busy=false,ports='';
+async function press(q){
+  $('merr').textContent='';
+  try{const a=await fetch('/machine',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(q)});if(!a.ok)$('merr').textContent=(await a.json()).error}
+  catch{$('merr').textContent='The program behind this page has stopped. Use the red button if the machine moves.'}
+  poll(true);
+}
+function show(s){
+  $('off').hidden=s.connected;$('on').hidden=!s.connected;
+  if(!s.connected){
+    const n=s.ports.map(p=>p.name+p.text).join();
+    if(n!==ports){ports=n;$('port').replaceChildren(...s.ports.map(p=>new Option(p.text.includes(p.name)?p.text:p.name+' '+p.text,p.name)));const c=s.ports.find(p=>/CH340/.test(p.text));if(c)$('port').value=c.name}
+    $('connect').disabled=!s.ports.length;return;
+  }
+  const idle=s.state==='Idle',ready=idle&&s.homed;
+  $('st').textContent=(idle&&!s.homed?'Home first':NAMES[s.state]||s.state)+(s.switches?', switch pressed: '+s.switches:'');
+  const r=document.querySelectorAll('tbody tr');
+  [s.work,s.machine].forEach((v,i)=>[...r[i].cells].slice(1).forEach((c,k)=>c.textContent=v&&s.homed?v[k].toFixed(i?1:2):'–'));
+  all('.j,.z').forEach(b=>b.disabled=!ready);$('home').disabled=!(idle||s.state==='Alarm');$('disc').disabled=!(idle||s.state==='Alarm');$('reset').disabled=s.state==='Home'||s.state==='Jog';
+  if(s.error)$('merr').textContent=s.error;
+}
+async function poll(now){
+  if(busy)return;busy=true;
+  try{show(await(await fetch('/machine')).json())}catch{all('.j,.z').forEach(b=>b.disabled=true);$('st').textContent='No connection to the program'}
+  busy=false;
+}
+setInterval(poll,400);poll();
+$('connect').onclick=()=>press({do:'connect',port:$('port').value});
+$('stop').onclick=()=>press({do:'stop'});$('reset').onclick=()=>press({do:'reset'});$('disc').onclick=()=>press({do:'disconnect'});
+$('home').onclick=()=>confirm('Spindle unplugged, path clear, hand near the red button? The spindle goes up first, then X and the table move.')&&press({do:'home'});
+all('.j').forEach(b=>b.onclick=()=>{all('.j,.z').forEach(x=>x.disabled=true);press({do:'jog',axis:b.dataset.a,mm:b.dataset.s*val(b.dataset.a==='Z'?'sz':'sxy')})});
+all('.z').forEach(b=>b.onclick=()=>press({do:'zero',axes:b.dataset.z}));
 </script>
 </html>

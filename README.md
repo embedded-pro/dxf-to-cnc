@@ -62,6 +62,9 @@ Or on the command line:
 dxf-to-cnc make plate.dxf --material mdf --thickness 6 --cutter 2
 ```
 
+The page also has a **Machine** panel: connect, home, move X, Y and Z by a step that you choose, and set the work zero.
+The spindle is locked off there. Each end needs a switch or a soft limit before you use it.
+
 Both give an air cut (10 mm higher, spindle off) and a cutting program. No file is written if the simulation finds a
 fault.
 
@@ -133,12 +136,12 @@ It does not know your clamps, the cutter you fitted, or where the plate really i
 - The cutter leaves sharp inside corners round. The tool says so.
 - `mdf` and `aluminium` have cautious starting values that nobody has tested. Aluminium is slow with them.
 - `simulate` shows the program, not the forces, the clamps or a cutter that slips.
-- The web page makes files and plays them. It does not control the machine.
+- The web page moves the machine in short steps and sets the zero. Programs run from the command line.
 
 ## Next
 
 1. Correct the values after the first MDF and aluminium plates.
-2. Run and stop from the web page.
+2. Run programs from the web page.
 3. An Ethernet board next to the machine that stores the whole job, so that a lost connection cannot stop a cut halfway.
    Reach it through a VPN only.
 

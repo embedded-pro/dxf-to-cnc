@@ -97,12 +97,21 @@ class Grbl:
         time.sleep(1.5)
         self.s.reset_input_buffer()
 
-    def jog(self, axis, mm):
+    def start_jog(self, axis, mm):
+        """Start one short move and return at once."""
         if not 0 < abs(mm) <= MAX_JOG[axis]:
             raise MachineError(f"Move {axis} by at most {MAX_JOG[axis]:.0f} mm.")
         self.need_idle()
         try:
             self.send(f"$J=G91 G21 {axis}{mm:.3f} F{JOG_FEED[axis]}")
+        except MachineError as e:
+            if "error:15" in str(e):
+                raise MachineError("This move goes past the machine's limit. Nothing moved.") from e
+            raise
+
+    def jog(self, axis, mm):
+        try:
+            self.start_jog(axis, mm)
             while self.state() == "Jog":
                 time.sleep(0.1)
         except BaseException:
@@ -121,7 +130,7 @@ class Grbl:
         finally:
             self.s.write(b"\x18")
 
-    def _offsets(self):
+    def work_zero(self):
         """Work zero in machine coordinates: G54 + G92, and the tool offset on Z."""
         text = "\n".join(self.send("$#"))
         out = [0.0, 0.0, 0.0]
@@ -140,7 +149,7 @@ class Grbl:
         s = self.settings()
         if s.get(32):
             raise MachineError("Laser mode is on ($32=1). Set $32=0 for a spindle.")
-        zero, notes = self._offsets(), []
+        zero, notes = self.work_zero(), []
         for i, axis in enumerate("XYZ"):
             low, high = report.bounds[2 * i], report.bounds[2 * i + 1]
             travel = s.get(130 + i)

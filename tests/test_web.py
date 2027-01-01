@@ -45,3 +45,11 @@ def test_other_sites_are_refused(ask, plate):
     assert ask("GET", "/", Host="evil.example")[0] == 404
     assert ask("POST", "/make", job(plate), Host="evil.example")[0] == 404
     assert ask("POST", "/make", job(plate), **{"Content-Type": "text/plain"})[0] == 404
+
+
+def test_machine_panel_is_local_and_explains_problems(ask):
+    assert ask("GET", "/machine")[0] == 200
+    assert ask("GET", "/machine", Host="evil.example")[0] == 404
+    code, body = ask("POST", "/machine", json.dumps({"do": "jog", "axis": "X", "mm": 1}))
+    assert code == 400 and "Connect" in json.loads(body)["error"]
+    assert ask("POST", "/machine", json.dumps({"do": "home"}), **{"Content-Type": "text/plain"})[0] == 404

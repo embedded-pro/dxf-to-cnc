@@ -1,4 +1,4 @@
-"""A page on this computer only: DXF in, preview and programs out. It does not control the machine."""
+"""A page on this computer only: DXF in, programs out, and a panel that moves the machine with the spindle locked off."""
 import base64
 import html
 import json
@@ -6,7 +6,8 @@ import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from . import service
+from . import grbl, service
+from .control import Control
 
 LIMIT = 10_000_000
 PAGE = Path(__file__).with_name("page.html")
@@ -24,6 +25,8 @@ def player_page(name, track):
 
 
 class Handler(BaseHTTPRequestHandler):
+    control = None
+
     def _local(self):
         # A foreign page can reach this port through a DNS name of its own: accept local names only.
         return self.headers.get("Host", "").rsplit(":", 1)[0] in ("127.0.0.1", "localhost")
@@ -42,6 +45,8 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self._local() and self.path == "/":
             self._reply(200, PAGE.read_bytes(), "text/html; charset=utf-8")
+        elif self._local() and self.path == "/machine":
+            self._json(200, self.control.state())
         elif self._local() and self.path == "/player.js":
             self._reply(200, PLAYER.read_bytes(), "text/javascript; charset=utf-8")
         else:
@@ -49,12 +54,17 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         size = int(self.headers.get("Content-Length") or 0)
-        if not self._local() or self.path != "/make" or self.headers.get("Content-Type") != "application/json":
+        if not self._local() or self.path not in ("/make", "/machine") or self.headers.get("Content-Type") != "application/json":
             return self._json(404, {"error": "Not found"})
         if not 0 < size <= LIMIT:
             return self._json(413, {"error": "The file is larger than 7 MB."})
         try:
             q = json.loads(self.rfile.read(size))
+        except ValueError:
+            return self._json(400, {"error": "Not readable."})
+        if self.path == "/machine":
+            return self._machine(q)
+        try:
             changes = {k: float(q[k]) for k in ("feed", "plunge", "depth") if q.get(k)}
             r = service.make(base64.b64decode(q["dxf"]), str(q["name"]), str(q["material"]), float(q["thickness"]),
                              float(q["cutter"]), str(q["zero"]), **changes)
@@ -65,12 +75,20 @@ class Handler(BaseHTTPRequestHandler):
         self._json(200, dict(width=r.size[0], height=r.size[1], minutes=r.minutes, air=r.air, cut=r.cut, draw=r.draw,
                              svg=r.svg, track=r.track, notes=r.notes))
 
+    def _machine(self, q):
+        try:
+            self.control.do(str(q.get("do")), q)
+        except (grbl.MachineError, ValueError, TypeError) as e:
+            return self._json(400, {"error": str(e)})
+        self._json(200, {})
+
     def log_message(self, *args):
         pass
 
 
-def server(port):
-    return ThreadingHTTPServer(("127.0.0.1", port), Handler)
+def server(port, control=None):
+    handler = type("PageHandler", (Handler,), {"control": control or Control()})
+    return ThreadingHTTPServer(("127.0.0.1", port), handler)
 
 
 def serve(port):

@@ -50,10 +50,12 @@ class Fake:
             if self.state != "Check" and ("M3" in x.split() or len(self.ran) == self.on_at):
                 self.speed = 10000
             if self.fail and self.fail in x:
-                self.out.append("error:20")
+                self.out.append(getattr(self, "error", "error:20"))
                 return
             if self.stop_at and len(self.ran) == self.stop_at:
                 raise KeyboardInterrupt
+        if x == "$H" and hasattr(self, "slow"):
+            return
         self.out.append("ok")
 
 
